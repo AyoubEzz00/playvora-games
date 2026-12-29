@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- [Game Capture Studio] Offline Compatibility Guard & Universal Ad Neutralizer -->
+<script>
+  // 1. Service Worker Isolation Guard
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(function(regs) {
+      for (var i = 0; i < regs.length; i++) {
+        regs[i].unregister();
+      }
+    });
+  }
+
+  // 2. Universal Ad SDK Mocks (Zero-delay offline fulfillment)
+  (function() {
+    // GameMonetize Mock
+    window.sdk = window.sdk || {
+      showBanner: function() { return Promise.resolve(); },
+      resumeGame: function() {},
+      pauseGame: function() {},
+      init: function() { return Promise.resolve(); },
+      addEventListener: function(event, fn) {
+        if (event === 'SDK_READY' || event === 'SDK_GAME_START') {
+          setTimeout(fn, 10);
+        }
+      },
+      on: function() {},
+      broadcast: function() {}
+    };
+
+    // Poki SDK Complete Offline Stub (Locked against overwrite)
+    var offlinePoki = {
+      init: function() { return Promise.resolve(); },
+      initWithVideoHB: function() { return Promise.resolve(); },
+      customEvent: function() {},
+      gameLoadingStart: function() {},
+      gameLoadingProgress: function() {},
+      gameLoadingFinished: function() {},
+      gameplayStart: function() {},
+      gameplayStop: function() {},
+      commercialBreak: function() { return Promise.resolve(); },
+      rewardedBreak: function() { return Promise.resolve(true); },
+      displayAd: function() {},
+      destroyAd: function() {},
+      setDebug: function() {},
+      isAdBlocked: function() { return false; },
+      getLeaderboard: function() { return Promise.resolve([]); },
+      shareableURL: function() { return window.location.href; },
+      getURLParam: function() { return ''; },
+      getLanguage: function() { return 'en'; },
+      getDeviceInfo: function() { return { category: 'desktop' }; },
+      measure: function() {},
+      movePill: function() {},
+      isAdBreakActive: function() { return false; }
+    };
+    try {
+      Object.defineProperty(window, 'PokiSDK', {
+        get: function() { return offlinePoki; },
+        set: function() {},
+        configurable: false
+      });
+      Object.defineProperty(window, 'pokiSDK', {
+        get: function() { return offlinePoki; },
+        set: function() {},
+        configurable: false
+      });
+    } catch(e) {
+      window.PokiSDK = offlinePoki;
+      window.pokiSDK = offlinePoki;
+    }
+
+    // CrazyGames SDK Mock
+    window.CrazyGames = window.CrazyGames || {
+      SDK: {
+        init: function() { return Promise.resolve(); },
+        ad: {
+          requestAd: function(type, callbacks) {
+            if (callbacks && callbacks.adFinished) callbacks.adFinished();
+            if (callbacks && callbacks.adError) callbacks.adError();
+          }
+        },
+        banner: { requestBanner: function() {} },
+        game: { gameplayStart: function() {}, gameplayStop: function() {}, happytime: function() {} }
+      }
+    };
+
+    // GameDistribution GD SDK Mock
+    window.gdsdk = window.gdsdk || {
+      showBanner: function() { return Promise.resolve(); },
+      showAd: function() { return Promise.resolve(); }
+    };
+
+    // YouTube Playables Complete Offline Stub
+    (function() {
+      var ytStorageKey = 'ytgame_saved_data';
+      window.ytgame = window.ytgame || {
+        IN_PLAYABLES_ENV: true,
+        SDK_VERSION: "1.0.0",
+        isReady: true,
+        system: {
+          isAudioEnabled: function() { return true; },
+          getLanguage: function() { return Promise.resolve(navigator.language || "en"); },
+          onAudioEnabledChange: function(cb) {},
+          onPause: function(cb) {},
+          onResume: function(cb) {}
+        },
+        game: {
+          firstFrameReady: function() { console.log("[YT Offline] firstFrameReady"); },
+          gameReady: function() { console.log("[YT Offline] gameReady"); },
+          healthCheck: function() { return true; },
+          loadData: function() {
+            try {
+              var raw = localStorage.getItem(ytStorageKey);
+              return Promise.resolve(raw || "{}");
+            } catch(e) {
+              return Promise.resolve("{}");
+            }
+          },
+          saveData: function(data) {
+            try {
+              localStorage.setItem(ytStorageKey, typeof data === 'string' ? data : JSON.stringify(data));
+            } catch(e) {}
+            return Promise.resolve();
+          }
+        },
+        ads: {
+          requestInterstitialAd: function() { return Promise.resolve(); },
+          requestRewardedAd: function() { return Promise.resolve(true); }
+        },
+        health: {
+          logError: function(err) { console.warn("[YT Offline] logError:", err); },
+          logWarning: function(warn) { console.warn("[YT Offline] logWarning:", warn); }
+        },
+        engagement: {
+          sendScore: function(scoreObj) {
+            console.log("[YT Offline] sendScore:", scoreObj);
+            return Promise.resolve();
+          }
+        },
+        gameReady: function() { return Promise.resolve(); },
+        firstFrameReady: function() { return Promise.resolve(); },
+        healthCheck: function() { return Promise.resolve(true); },
+        loadData: function() {
+          try {
+            var raw = localStorage.getItem(ytStorageKey);
+            return Promise.resolve(raw ? JSON.parse(raw) : {});
+          } catch(e) {
+            return Promise.resolve({});
+          }
+        },
+        saveData: function(data) {
+          try {
+            localStorage.setItem(ytStorageKey, typeof data === 'string' ? data : JSON.stringify(data));
+          } catch(e) {}
+          return Promise.resolve();
+        },
+        sendScore: function(score) {
+          try {
+            localStorage.setItem('ytgame_high_score', JSON.stringify(score));
+          } catch(e) {}
+          return Promise.resolve();
+        },
+        getLanguage: function() { return navigator.language || 'en'; },
+        getAudioContext: function() {
+          var AudioCtx = window.AudioContext || window.webkitAudioContext;
+          return AudioCtx ? new AudioCtx() : null;
+        },
+        onPause: function(cb) {},
+        onResume: function(cb) {},
+        onMute: function(cb) {},
+        onUnmute: function(cb) {},
+        openExternalUrl: function(url) { window.open(url, '_blank'); }
+      };
+
+      // YouTube Playables postMessage handshake responder
+      window.addEventListener('message', function(event) {
+        if (!event.data) return;
+        var d = event.data;
+        if (typeof d === 'string') {
+          try { d = JSON.parse(d); } catch(e) {}
+        }
+        if (typeof d === 'object') {
+          var t = d.type || d.action || '';
+          if (/YT_|PLAYABLE|GAME_READY|HEALTH_CHECK/i.test(t)) {
+            var reply = {
+              type: t + '_RESPONSE',
+              success: true,
+              payload: t.indexOf('LOAD') !== -1 ? (function() {
+                try {
+                  var raw = localStorage.getItem(ytStorageKey);
+                  return raw ? JSON.parse(raw) : {};
+                } catch(e) { return {}; }
+              })() : {}
+            };
+            if (event.source && event.source.postMessage) {
+              try { event.source.postMessage(reply, '*'); } catch(e) {}
+            }
+          }
+        }
+      });
+    })();
+
+    // Google IMA Dummy
+    window.google = window.google || {};
+    window.google.ima = window.google.ima || {
+      AdDisplayContainer: function() { return { initialize: function() {}, destroy: function() {} }; },
+      AdsLoader: function() {
+        return {
+          addEventListener: function() {},
+          requestAds: function() {},
+          contentComplete: function() {}
+        };
+      },
+      AdsRequest: function() {},
+      AdsRenderingSettings: function() {},
+      ViewMode: { NORMAL: 'normal', FULLSCREEN: 'fullscreen' }
+    };
+  })();
+
+  // 3. Network Interceptor for fetch, XHR, and script element src
+  (function() {
+    function rewriteUrl(raw) {
+      if (typeof raw !== 'string') return raw;
+      var clean = raw;
+      if (clean.indexOf('//') === 0) {
+        clean = window.location.protocol + clean;
+      }
+      if (clean.indexOf('http://') === 0 || clean.indexOf('https://') === 0) {
+        try {
+          var u = new URL(clean);
+          if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') {
+            // Neutralize tracker and video telemetry requests to avoid 404s
+            if (/doubleclick|googlesyndication|adtrafficquality|google-analytics|imasdk|youtube/i.test(u.hostname)) {
+              return 'data:text/javascript,/* ad tracker / telemetry blocked */';
+            }
+            return '/' + u.hostname + u.pathname + u.search;
+          }
+        } catch(e) {}
+      }
+      return clean;
+    }
+
+    var origFetch = window.fetch;
+    if (origFetch) {
+      window.fetch = function(url, init) {
+        arguments[0] = rewriteUrl(url);
+        return origFetch.apply(this, arguments);
+      };
+    }
+
+    var origOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function(method, url) {
+      arguments[1] = rewriteUrl(url);
+      return origOpen.apply(this, arguments);
+    };
+
+    // Intercept dynamic script element creation
+    var origSetAttribute = HTMLScriptElement.prototype.setAttribute;
+    HTMLScriptElement.prototype.setAttribute = function(name, value) {
+      if (name && name.toLowerCase() === 'src') {
+        value = rewriteUrl(value);
+      }
+      return origSetAttribute.call(this, name, value);
+    };
+
+    var descriptor = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src');
+    if (descriptor && descriptor.set) {
+      var origSet = descriptor.set;
+      descriptor.set = function(value) {
+        origSet.call(this, rewriteUrl(value));
+      };
+      Object.defineProperty(HTMLScriptElement.prototype, 'src', descriptor);
+    }
+  })();
+
+  // 4. Game Save Data Reset Utility (Level 1 Fresh Start)
+  (function() {
+    window.resetGameProgress = function() {
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+        if ('indexedDB' in window && indexedDB.databases) {
+          indexedDB.databases().then(function(dbs) {
+            for (var i = 0; i < dbs.length; i++) {
+              if (dbs[i].name) indexedDB.deleteDatabase(dbs[i].name);
+            }
+            location.reload();
+          }).catch(function() {
+            location.reload();
+          });
+        } else {
+          location.reload();
+        }
+      } catch(e) {
+        location.reload();
+      }
+    };
+
+    // Keyboard shortcut: Alt + R to reset game progress to Level 1
+    window.addEventListener('keydown', function(e) {
+      if (e.altKey && (e.key === 'r' || e.key === 'R')) {
+        if (confirm('Game Capture Studio: Reset all game saved data & restart from Level 1?')) {
+          window.resetGameProgress();
+        }
+      }
+    });
+
+    // Check for ?reset=1 query parameter or #reset hash
+    if (window.location.search.indexOf('reset=1') !== -1 || window.location.hash.indexOf('reset') !== -1) {
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+      } catch(e) {}
+    }
+  })();
+</script>
+
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="./style.css">
+    <script src="../../game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
+    <title>Toy Repair Shop</title>
+  <script type="module" crossorigin src="./assets/index-B2AumDrf.js"></script>
+</head>
+
+<body>
+    <div id="app">
+        <div id="pixi-container"></div>
+    </div>
+</body>
+</html>
